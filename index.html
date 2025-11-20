@@ -1,0 +1,205 @@
+# @title 百家乐模拟
+import random
+import math
+from collections import Counter
+import matplotlib.pyplot as plt
+
+# ========================== 是否启用各玩法 ==========================
+observe_bpt = True       # 是否启用「庄/闲/和 (Banker/Player/Tie)」
+observe_pair = True      # 是否启用「庄闲对」
+observe_big_small = True # 是否启用「大小」
+observe_dragon = True    # 是否启用「双龙」
+observe_lucky6 = True    # 是否启用「幸运六」
+
+# ========================== 参数设定 ==========================
+bet_amount = 1
+decks_of_cards = 8
+games_per_round = 10
+total_rounds = 2
+
+banker_payout = 0.95
+player_payout = 1
+tie_payout = 8
+pairs_payout = 11
+big_payout = 0.54
+small_payout = 1.5
+dragon_bonus_payout = {4: 1, 5: 2, 6: 3, 7: 5, 8: 10, 9: 30, 'natural': 1}
+lucky6_payout_natural = 12
+lucky6_payout_nonnatural = 20
+
+f_5 = 0.005
+
+suits = ['♥', '♦', '♠', '♣']
+ranks = ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A']
+card_values = {'2': 2, '3': 3, '4': 4, '5': 5, '6': 6, '7': 7, '8': 8, '9': 9, '10': 0, 'J': 0, 'Q': 0, 'K': 0, 'A': 1}
+burn_values = {'A': 1, '2': 2, '3': 3, '4': 4, '5': 5, '6': 6, '7': 7, '8': 8, '9': 9, '10': 10, 'J': 10, 'Q': 10, 'K': 10}
+
+def create_deck():
+    single_deck = [{'rank': rank, 'suit': suit} for suit in suits for rank in ranks]
+    return single_deck * decks_of_cards
+
+def shuffle_deck(deck):
+    random.shuffle(deck)
+    return deck
+
+# ========= 國際標準發牌+勝負+對子+大小規則 ========
+
+def baccarat_round(deck):
+    player_cards = [deck.pop(), deck.pop()]
+    banker_cards = [deck.pop(), deck.pop()]
+    player_point = (card_values[player_cards[0]['rank']] + card_values[player_cards[1]['rank']]) % 10
+    banker_point = (card_values[banker_cards[0]['rank']] + card_values[banker_cards[1]['rank']]) % 10
+
+    player_third = None
+    banker_third = None
+
+    # 補牌規則
+    if player_point in [8, 9] or banker_point in [8, 9]:
+        pass
+    else:
+        if player_point <= 5:
+            player_third = deck.pop()
+            player_third_val = card_values[player_third['rank']]
+        else:
+            player_third_val = None
+
+        if player_third is None:
+            if banker_point <= 5:
+                banker_third = deck.pop()
+        else:
+            if banker_point <= 2:
+                banker_third = deck.pop()
+            elif banker_point == 3 and player_third_val != 8:
+                banker_third = deck.pop()
+            elif banker_point == 4 and player_third_val in [2,3,4,5,6,7]:
+                banker_third = deck.pop()
+            elif banker_point == 5 and player_third_val in [4,5,6,7]:
+                banker_third = deck.pop()
+            elif banker_point == 6 and player_third_val in [6,7]:
+                banker_third = deck.pop()
+
+    final_player = player_point
+    final_banker = banker_point
+    if player_third:
+        final_player = (final_player + card_values[player_third['rank']]) % 10
+    if banker_third:
+        final_banker = (final_banker + card_values[banker_third['rank']]) % 10
+
+    # 庄/闲/和判斷
+    if final_player > final_banker:
+        bpt_result = "P"
+    elif final_player < final_banker:
+        bpt_result = "B"
+    else:
+        bpt_result = "T"
+
+    # 对子判斷
+    player_pair = player_cards[0]['rank'] == player_cards[1]['rank']
+    banker_pair = banker_cards[0]['rank'] == banker_cards[1]['rank']
+
+    # 大/小
+    big_small_result = "S" if (player_third is None and banker_third is None) else "B"
+
+    return bpt_result, player_pair, banker_pair, big_small_result
+
+def main():
+    global_game_count = 0
+    global_bet_count = 0
+    global_bet_amount_all = 0.0
+    global_win_amount_all = 0.0
+
+    bpt_net = 0.0
+    pair_net = 0.0
+    big_small_net = 0.0
+    dragon_net = 0.0
+    lucky6_net = 0.0
+    total_net = 0.0
+
+    Banker_bet_count = Player_bet_count = Tie_bet_count = 0
+    Banker_win_count = Player_win_count = Tie_win_count = 0
+    Pair_bet_count = Pair_win_count = 0
+    Big_bet_count = Big_win_count = 0
+    Small_bet_count = Small_win_count = 0
+    Dragon_bet_count = Dragon_win_count = 0
+    Lucky6_bet_count = Lucky6_win_count = 0
+
+    total_net_progress = []
+    bpt_net_progress = []
+    pair_net_progress = []
+    big_small_net_progress = []
+    dragon_net_progress = []
+    lucky6_net_progress = []
+
+    total_games = games_per_round * total_rounds
+
+    # ========= 真實百家樂遊戲流程 =========
+    deck = create_deck()
+    shuffle_deck(deck)
+    for game in range(total_games):
+        bpt_result, player_pair, banker_pair, big_small_result = baccarat_round(deck)
+
+        # 庄/闲/和净利
+        if bpt_result == "B" and observe_bpt:
+            bpt_net += bet_amount * banker_payout
+        elif bpt_result == "P" and observe_bpt:
+            bpt_net += bet_amount * player_payout
+        elif bpt_result == "T" and observe_bpt:
+            bpt_net += bet_amount * tie_payout
+
+        # 对子净利
+        if observe_pair:
+            if banker_pair:
+                pair_net += bet_amount * pairs_payout
+            if player_pair:
+                pair_net += bet_amount * pairs_payout
+
+        # 大/小净利
+        if observe_big_small:
+            if big_small_result == "B":
+                big_small_net += bet_amount * big_payout
+            else:
+                big_small_net += bet_amount * small_payout
+
+        # 這裡可以繼續補 dragon/lucky6 真實規則
+
+        total_net = bpt_net + pair_net + big_small_net + dragon_net + lucky6_net
+
+        bpt_net_progress.append(bpt_net)
+        pair_net_progress.append(pair_net)
+        big_small_net_progress.append(big_small_net)
+        dragon_net_progress.append(dragon_net)
+        lucky6_net_progress.append(lucky6_net)
+        total_net_progress.append(total_net)
+
+    print("\n開始繪製收益曲線..")
+    game_count_range = range(1, len(total_net_progress) + 1)
+    plt.figure(figsize=(10, 4))
+    plt.title("Figure 1 – (Play Types Net)")
+    plt.xlabel("Game Count")
+    plt.ylabel("Cumulative Net (by PlayType)")
+    plt.grid(True)
+
+    if observe_bpt:
+        plt.plot(game_count_range, bpt_net_progress, label="BPT Net", color="b")
+    if observe_pair:
+        plt.plot(game_count_range, pair_net_progress, label="Pair Net", color="r")
+    if observe_big_small:
+        plt.plot(game_count_range, big_small_net_progress, label="Big/Small Net", color="g")
+    if observe_dragon:
+        plt.plot(game_count_range, dragon_net_progress, label="Dragon Net", color="m")
+    if observe_lucky6:
+        plt.plot(game_count_range, lucky6_net_progress, label="Lucky6 Net", color="c")
+    plt.legend()
+    plt.show()
+
+    plt.figure(figsize=(10, 4))
+    plt.title("Figure 2 – (Total Net Profit)")
+    plt.xlabel("Game Count")
+    plt.ylabel("Cumulative Net (Total)")
+    plt.grid(True)
+    plt.plot(game_count_range, total_net_progress, label="Total Net", color="b")
+    plt.legend()
+    plt.show()
+
+if __name__ == "__main__":
+    main()
